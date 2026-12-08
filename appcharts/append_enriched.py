@@ -12,13 +12,14 @@ import sys
 
 
 def dedupe(rows):
-    """One row per App ID: keep the lowest Rank; on a tie keep the first
-    row in input order (input is in sheet order, so the earliest chart
-    wins)."""
+    """One row per App ID: keep the lowest Rank; on a tie keep the LAST
+    row in input order (input is old file then new batch, so a refresh
+    replaces the stale row when the rank is unchanged — otherwise a
+    re-enriched app would keep its old partial data and old date)."""
     best = {}
     for r in rows:
         aid = r["App ID"]
-        if aid not in best or int(r["Rank"]) < int(best[aid]["Rank"]):
+        if aid not in best or int(r["Rank"]) <= int(best[aid]["Rank"]):
             best[aid] = r
     return list(best.values())
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload the enriched top-100 CSV as the "Enrichments" tab of the daily
+"""Upload the enriched top-100 CSV as the "AppGoblin Enriched" tab of the daily
 charts Google Sheet. Creates the tab if missing, expands the grid, and
 uploads in 50-row chunks (Linux caps a single CLI argument at 128KB).
 
@@ -16,7 +16,7 @@ import openpyxl
 
 DEFAULT_SPREADSHEET_ID = "1-oP-mUqIcGBz6riqd_fdrD9nwI54tveHpkfzWZk4B84"
 CLI = "/opt/hatch/bin/hatch_gws_cli"
-TAB = "Enrichments"
+TAB = "AppGoblin Enriched"
 
 
 def _run_cli(args):

@@ -14,6 +14,17 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bot_sdklib import (
+    extract_account_commerce_fraud_sdks,
+    extract_bot_sdks,
+    extract_device_behavioral_intelligence_sdks,
+    extract_fraud_device_sdks,
+    extract_identity_verification_sdks,
+    extract_identity_resolution_sdks,
+    extract_liveramp_sdks,
+    extract_marketing_advertising_fraud_sdks,
+    extract_payment_risk_sdks,
+)
 from skanlib import load_registry, resolve
 
 DEFAULT_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -51,6 +62,17 @@ def extract(app_id, entry, date):
         "in_app_purchases": app.get("in_app_purchases"),
         "attribution_sdks": sorted(cats.get("ad-attribution", {}).keys()),
         "ad_network_sdks": sorted(cats.get("ad-networks", {}).keys()),
+        "bot_sdks": extract_bot_sdks(sdks),
+        "fraud_device_sdks": extract_fraud_device_sdks(sdks),
+        "account_commerce_fraud_sdks": extract_account_commerce_fraud_sdks(sdks),
+        "device_behavioral_intelligence_sdks": extract_device_behavioral_intelligence_sdks(sdks),
+        "device_intelligence_sdks": extract_device_behavioral_intelligence_sdks(sdks),
+        "fraud_decisioning_sdks": extract_account_commerce_fraud_sdks(sdks),
+        "identity_verification_sdks": extract_identity_verification_sdks(sdks),
+        "payment_risk_sdks": extract_payment_risk_sdks(sdks),
+        "marketing_advertising_fraud_sdks": extract_marketing_advertising_fraud_sdks(sdks),
+        "liveramp_sdks": extract_liveramp_sdks(sdks),
+        "identity_resolution_sdks": extract_identity_resolution_sdks(sdks),
         "sdk_vendors_n": len(vendors),
         "sdk_vendors": vendors,
     }
@@ -65,7 +87,12 @@ def main():
     store = json.load(open(args.store)) if os.path.exists(args.store) else {}
     n = 0
     skipped = 0
-    for path in args.raw:
+    # Process oldest first so "latest values win": argv order is usually
+    # alphabetical glob order, which sorts batch number before date and
+    # would let a stale failure (e.g. Nov 17 batch 5) clobber a fresh
+    # success (Nov 18 batch 1) for a retried app.
+    raw_paths = sorted(args.raw, key=lambda p: (_file_date(p) or "", p))
+    for path in raw_paths:
         raw = json.load(open(path))
         file_date = _file_date(path)
         for app_id, entry in raw.items():
@@ -80,7 +107,22 @@ def main():
             # Enriched date is per app, never the run date: the entry's
             # own stamp first, then the raw file's date, then --date.
             date = entry.get("enriched_date") or file_date or args.date
-            store[str(app_id)] = extract(app_id, entry, date)
+            new_entry = extract(app_id, entry, date)
+            if entry.get("sdks") is None and str(app_id) in store:
+                # A partial refresh with no SDK payload must not erase a
+                # previously detected Bot/Fraud SDK.
+                new_entry["bot_sdks"] = store[str(app_id)].get("bot_sdks", [])
+                new_entry["fraud_device_sdks"] = store[str(app_id)].get("fraud_device_sdks", [])
+                new_entry["account_commerce_fraud_sdks"] = store[str(app_id)].get("account_commerce_fraud_sdks", [])
+                new_entry["device_behavioral_intelligence_sdks"] = store[str(app_id)].get("device_behavioral_intelligence_sdks", [])
+                new_entry["device_intelligence_sdks"] = store[str(app_id)].get("device_intelligence_sdks", [])
+                new_entry["fraud_decisioning_sdks"] = store[str(app_id)].get("fraud_decisioning_sdks", [])
+                new_entry["identity_verification_sdks"] = store[str(app_id)].get("identity_verification_sdks", [])
+                new_entry["payment_risk_sdks"] = store[str(app_id)].get("payment_risk_sdks", [])
+                new_entry["marketing_advertising_fraud_sdks"] = store[str(app_id)].get("marketing_advertising_fraud_sdks", [])
+                new_entry["liveramp_sdks"] = store[str(app_id)].get("liveramp_sdks", [])
+                new_entry["identity_resolution_sdks"] = store[str(app_id)].get("identity_resolution_sdks", [])
+            store[str(app_id)] = new_entry
             n += 1
     json.dump(store, open(args.store, "w"), indent=2)
     print(f"merged {n} entries from {len(args.raw)} file(s) ({skipped} total failures skipped); store now has {len(store)} apps -> {args.store}")

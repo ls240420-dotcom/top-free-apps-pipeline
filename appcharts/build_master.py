@@ -72,11 +72,24 @@ ENRICH_COLUMNS = [
     "Installs (est)", "Installs Weekly (est)", "Installs Monthly (est)",
     "WAU (est)", "MAU (est)", "Monthly Ad Revenue (est)",
     "Monthly IAP Revenue (est)", "Attribution SDKs", "Ad Network SDKs",
-    "SDK Vendors (n)", "SKAdNetwork (n)", "SKAdNetwork Companies (n)",
+    "SDK Vendors (n)", "Bot & Application Protection SDK", "Account & Commerce Fraud SDK", "Device & Behavioral Intelligence SDK", "Identity Verification & KYC SDK", "Payment Risk & Security SDK", "Marketing & Advertising Fraud SDK", "LiveRamp SDK", "Identity Resolution SDK", "SKAdNetwork (n)", "SKAdNetwork Companies (n)",
     "SKAdNetwork Unresolved (n)", "SKAdNetwork Companies", "Enriched Date",
 ]
 ENRICH_STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "appgoblin-enrichment.json")
+ANDROID_COLUMNS = [
+    "Android Match Status", "Android Package", "Android Match Confidence",
+    "Android Enriched Date", "Android Permissions (n)",
+    "Android Ad Attribution Signal", "Android Geo Compliance Signal",
+    "Android Device Intelligence Signal", "Android IDV/KYC Signal",
+    "Android Functional Capture Signal", "Android Evidence Weight",
+    "Android SDK Vendors (n)", "Android App Queries (n)",
+    "Android Unmapped SDKs (n)", "Android SDK Corroboration",
+]
+ANDROID_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "android_app_map.json")
+ANDROID_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "android-permissions-category-sample-2026-12-04.csv")
 
 
 def _load_enrichment():
@@ -84,6 +97,22 @@ def _load_enrichment():
         return {}
     with open(ENRICH_STORE) as f:
         return json.load(f)
+
+
+def _load_android():
+    amap = {}
+    if os.path.exists(ANDROID_MAP):
+        with open(ANDROID_MAP) as f:
+            amap = json.load(f)
+    enriched = {}
+    if os.path.exists(ANDROID_CSV):
+        import csv as _csv
+        _csv.field_size_limit(10000000)
+        with open(ANDROID_CSV, encoding="utf-8") as f:
+            for r in _csv.DictReader(f):
+                if r.get("iOS App ID"):
+                    enriched[r["iOS App ID"]] = r
+    return amap, enriched
 IDENTITY_FIELDS = ["App", "Developer", "Seller", "Category", "Genres",
                    "Age Rating", "Bundle ID"]
 
@@ -160,8 +189,9 @@ def _identity(rec, field):
     return None
 
 
-def build_rows(apps, latest, dates, enrichment=None):
+def build_rows(apps, latest, dates, enrichment=None, android=None):
     enrichment = enrichment or {}
+    android_map, android_enriched = android or ({}, {})
     hist_dates = dates[-HISTORY_DAYS:]
     rows = []
     for app_id, rec in apps.items():
@@ -231,11 +261,38 @@ def build_rows(apps, latest, dates, enrichment=None):
             "; ".join(enr.get("attribution_sdks", [])) or None,
             "; ".join(enr.get("ad_network_sdks", [])) or None,
             enr.get("sdk_vendors_n"),
+            "; ".join(enr.get("bot_sdks", [])) or None,
+            "; ".join(enr.get("account_commerce_fraud_sdks", [])) or None,
+            "; ".join(enr.get("device_behavioral_intelligence_sdks", [])) or None,
+            "; ".join(enr.get("identity_verification_sdks", [])) or None,
+            "; ".join(enr.get("payment_risk_sdks", [])) or None,
+            "; ".join(enr.get("marketing_advertising_fraud_sdks", [])) or None,
+            "; ".join(enr.get("liveramp_sdks", [])) or None,
+            "; ".join(enr.get("identity_resolution_sdks", [])) or None,
             enr.get("skan_ids_n"),
             enr.get("skan_companies_n"),
             enr.get("skan_unresolved_n"),
             "; ".join(enr.get("skan_companies", [])) or None,
             enr.get("enriched_date"),
+        ]
+        am = android_map.get(str(app_id), {})
+        ar = android_enriched.get(str(app_id), {})
+        row += [
+            am.get("status", "Not attempted"),
+            am.get("package") or None,
+            am.get("confidence") or None,
+            am.get("enriched_date") or None,
+            int(ar["Permissions (n)"]) if ar.get("Permissions (n)") not in (None, "") else None,
+            ar.get("Ad Attribution Signal") or None,
+            ar.get("Geo Compliance Signal") or None,
+            ar.get("Device Intelligence Signal") or None,
+            ar.get("IDV/KYC Signal") or None,
+            ar.get("Functional Capture Signal") or None,
+            ar.get("Evidence Weight") or None,
+            int(ar["Android SDK Vendors (n)"]) if ar.get("Android SDK Vendors (n)") not in (None, "") else None,
+            int(ar["Android App Queries (n)"]) if ar.get("Android App Queries (n)") not in (None, "") else None,
+            int(ar["Android Unmapped SDKs (n)"]) if ar.get("Android Unmapped SDKs (n)") not in (None, "") else None,
+            ar.get("SDK Corroboration") or None,
         ]
         row += [best_by_date.get(d) for d in hist_dates]
         rows.append(row)
@@ -245,7 +302,7 @@ def build_rows(apps, latest, dates, enrichment=None):
         rank = r[18] if r[18] is not None else 9999
         return (status_order[r[14]], rank, r[10])
     rows.sort(key=sort_key)
-    columns = BASE_COLUMNS + ENRICH_COLUMNS + [f"Rank {d.isoformat()}" for d in hist_dates]
+    columns = BASE_COLUMNS + ENRICH_COLUMNS + ANDROID_COLUMNS + [f"Rank {d.isoformat()}" for d in hist_dates]
     return columns, rows
 
 
@@ -361,7 +418,9 @@ def _apply_number_formats(spreadsheet_id, sheet_id, columns):
             "Installs Weekly (est)", "Installs Monthly (est)", "WAU (est)",
             "MAU (est)", "Monthly Ad Revenue (est)", "Monthly IAP Revenue (est)",
             "SDK Vendors (n)", "SKAdNetwork (n)", "SKAdNetwork Companies (n)",
-            "SKAdNetwork Unresolved (n)"}
+            "SKAdNetwork Unresolved (n)", "Android Permissions (n)",
+            "Android SDK Vendors (n)", "Android App Queries (n)",
+            "Android Unmapped SDKs (n)"}
     num2 = {"Avg Rating"}
     dates = {"First Seen", "Last Seen", "Best Rank Date", "Enriched Date"}
     requests = []
@@ -403,11 +462,12 @@ def main():
     print(f"files: {len(files)} ({dates[0]}..{dates[-1]})", flush=True)
     apps = _collect(files)
     enrichment = _load_enrichment()
-    columns, rows = build_rows(apps, latest, dates, enrichment)
+    columns, rows = build_rows(apps, latest, dates, enrichment, _load_android())
     out_path = args.out or os.path.join(HIDDEN, f"master-list-{latest.isoformat()}.xlsx")
     save_xlsx(columns, rows, out_path)
     active = sum(1 for r in rows if r[14] == "Active")
-    enriched = sum(1 for r in rows if r[41] is not None)
+    enriched_idx = columns.index("Enriched Date")
+    enriched = sum(1 for r in rows if r[enriched_idx] is not None)
     print(f"done: {len(rows)} apps ({active} active, {enriched} enriched), {len(columns)} columns -> {out_path}", flush=True)
     if not args.no_upload:
         upload_to_sheets(args.spreadsheet_id, columns, rows)
